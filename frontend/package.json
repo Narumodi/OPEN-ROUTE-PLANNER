@@ -1,0 +1,56 @@
+{
+  "doctype": "<!DOCTYPE html>",
+  "html": {
+    "lang": "en",
+    "head": {
+      "meta": [
+        {"charset": "utf-8"},
+        {"name": "viewport", "content": "width=device-width,initial-scale=1"}
+      ],
+      "title": "Accessible Route Planner",
+      "style": ":root{--blue:#1f6feb;--muted:#6b7aa7}\nbody{margin:0;font-family:Inter,Arial,Helvetica,sans-serif;background:#f5f7fb;color:#0b2a66}\nheader{background:var(--blue);color:#fff;padding:12px 16px;display:flex;align-items:center;gap:12px}\n.container{display:flex;height:calc(100vh - 56px)}\n.sidebar{width:360px;background:#fff;padding:16px;box-shadow:2px 0 6px rgba(20,20,20,0.06);overflow:auto}\n.map{flex:1;display:flex;align-items:center;justify-content:center;background:linear-gradient(180deg,#e9eefc,#f8fbff)}\n.map-canvas{width:90%;height:88%;border:2px dashed #cbd7ff;border-radius:8px;display:flex;align-items:center;justify-content:center;color:var(--muted);font-weight:600;flex-direction:column;padding:12px;text-align:center}\n.search{display:flex;flex-direction:column;gap:8px;margin-bottom:12px}\n.row{display:flex;gap:8px}\ninput[type=\"text\"], textarea{padding:8px 10px;border:1px solid #d6dee9;border-radius:6px;font-size:14px}\n.controls{margin-bottom:12px}\nbutton{background:var(--blue);color:#fff;border:none;padding:8px 12px;border-radius:6px;cursor:pointer;font-size:14px}\nbutton:hover{background:#0d47a1}\n.assistant{position:fixed;right:20px;bottom:20px;width:320px;max-height:420px;box-shadow:0 6px 20px rgba(30,40,60,0.12);border-radius:10px;overflow:hidden;background:#fff;display:flex;flex-direction:column}\n.assistant .header{background:#0f58d0;color:#fff;padding:10px;font-weight:700}\n.assistant .messages{padding:10px;flex:1;overflow-y:auto;font-size:13px}\n.assistant .input{display:flex;padding:8px;gap:8px;border-top:1px solid #eee}\n.assistant textarea{flex:1;resize:none;padding:8px;border:1px solid #e6e9ef;border-radius:6px;font-size:12px}\n.route-item{padding:8px;border-bottom:1px solid #f0f3fb}\n.muted{color:#6b7aa7;font-size:13px}\n.small{font-size:13px;color:#4b5563}\n.error{color:#9b1c1c}\nlabel{display:block;margin:4px 0;font-size:14px}\nh4{margin:8px 0;font-size:16px}\n@media(max-width:900px){.sidebar{width:280px}}"
+    },
+    "body": {
+      "header": {
+        "title": "♿ Accessible Route Planner",
+        "subtitle": "Find ramps, elevators & safe paths",
+        "style": "font-weight:700;font-size:18px"
+      },
+      "container": {
+        "sidebar": {
+          "search": {
+            "from_placeholder": "From (address or landmark)",
+            "to_placeholder": "To (address or landmark)",
+            "buttons": [
+              {"id": "routeBtn", "label": "🔍 Find Route", "style": ""},
+              {"id": "clearBtn", "label": "✕ Clear", "style": "background:#6b7aa7"}
+            ]
+          },
+          "controls": {
+            "title": "Accessibility Preferences",
+            "preferences": [
+              {"id": "ramps", "label": "♿ Prefer ramps", "checked": true},
+              {"id": "elevators", "label": "🛗 Prefer elevators", "checked": true},
+              {"id": "avoidStairs", "label": "⛔ Avoid stairs", "checked": false}
+            ]
+          },
+          "routeDetails": {
+            "title": "Route Details",
+            "routesList_placeholder": "No route calculated yet."
+          }
+        },
+        "map": {
+          "mapCanvas_id": "mapCanvas",
+          "mapCanvas_text": "🗺️ Map View (Backend Integration Ready)"
+        }
+      },
+      "assistant": {
+        "id": "assistant",
+        "header": "🤖 AI Assistant",
+        "messages_intro": "Hi! Ask me about accessible routes, ramps, elevators, or mobility assistance.",
+        "input_placeholder": "Ask..."
+      }
+    },
+    "script": "const $ = id => document.getElementById(id);\nconst routesList = $('routesList');\nconst mapCanvas = $('mapCanvas');\nconst messages = $('messages');\n\n// API helpers: try POST /route first (Flask-style), then fall back to GET /api/route\nconst API = {\n  route: async (params) => {\n    // prefer JSON POST to /route\n    try {\n      const r = await fetch('/route', {\n        method: 'POST',\n        headers: { 'Content-Type': 'application/json' },\n        body: JSON.stringify(params),\n        cache: 'no-store'\n      });\n      if (r.ok) return await r.json();\n    } catch (e) { /* ignore */ }\n\n    // fallback: GET /api/route?...\n    try {\n      const qs = new URLSearchParams(params).toString();\n      const r2 = await fetch(`/api/route?${qs}`, { cache: 'no-store' });\n      if (r2.ok) return await r2.json();\n    } catch (e) { /* ignore */ }\n\n    return null;\n  },\n\n  assistant: async (message) => {\n    // Try POST /assistant then fallback to a mock reply\n    try {\n      const r = await fetch('/assistant', {\n        method: 'POST',\n        headers: { 'Content-Type': 'application/json' },\n        body: JSON.stringify({ message }),\n        cache: 'no-store'\n      });\n      if (r.ok) return await r.json();\n    } catch (e) { /* ignore */ }\n\n    // fallback: simple local reply to avoid blank UX\n    return { ok: false, reply: \"I'm offline — try asking later or check your backend.\" };\n  }\n};\n\nfunction escapeHtml(text) {\n  const div = document.createElement('div');\n  div.textContent = text;\n  return div.innerHTML;\n}\n\nfunction formatNumber(n) {\n  if (n == null) return '?';\n  if (Number.isFinite(n)) return Math.round(n);\n  return n;\n}\n\nfunction renderRoute(resp) {\n  // Handle GeoJSON response from backend\n  if (!resp || resp.type !== \"FeatureCollection\" || !resp.features || resp.features.length === 0) {\n    routesList.innerHTML = '<div class=\"error small\">No route found. Try different locations.</div>';\n    mapCanvas.textContent = '❌ No route';\n    return;\n  }\n\n  const feature = resp.features[0];\n  const coordinates = feature.geometry.coordinates;\n  const start = coordinates[0];\n  const end = coordinates[coordinates.length - 1];\n\n  routesList.innerHTML = '';\n\n  const header = document.createElement('div');\n  header.className = 'route-item';\n  header.innerHTML = `<strong>Start: [${start.join(', ')}]</strong> → <strong>End: [${end.join(', ')}]</strong>`;\n  routesList.appendChild(header);\n\n  mapCanvas.textContent = `🗺️ Route from [${start.join(', ')}] to [${end.join(', ')}]`;\n}\n\n// Event listeners\n$('routeBtn').addEventListener('click', async () => {\n  const from = $('from').value;\n  const to = $('to').value;\n  if (!from || !to) {\n    alert('Please enter from and to locations');\n    return;\n  }\n  // Assume from and to are coordinates like \"0,0\" and \"1,1\"\n  const start = from.split(',').map(Number);\n  const end = to.split(',').map(Number);\n  const params = { start, end };\n  const resp = await API.route(params);\n  renderRoute(resp);\n});\n\n$('clearBtn').addEventListener('click', () => {\n  routesList.innerHTML = 'No route calculated yet.';\n  mapCanvas.textContent = '🗺️ Map View (Backend Integration Ready)';\n  $('from').value = '';\n  $('to').value = '';\n});\n\n// For assistant\n$('assistant').addEventListener('submit', async (e) => {\n  e.preventDefault();\n  const textarea = e.target.querySelector('textarea');\n  const message = textarea.value;\n  if (!message) return;\n  const resp = await API.assistant(message);\n  messages.innerHTML += `<div>${resp.reply}</div>`;\n  textarea.value = '';\n});"
+  }
+}
